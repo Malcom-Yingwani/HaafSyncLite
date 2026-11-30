@@ -1,8 +1,4 @@
-"""SQLite connection handling and table creation.
-
-We use Python's built-in `sqlite3` module directly (no ORM): the schema is one
-table, so plain SQL is shorter and easier to explain than an ORM layer.
-"""
+"""SQLite connection handling and table creation."""
 
 import os
 import sqlite3
