@@ -83,3 +83,5 @@ export async function deleteAsset(id: string, version: number): Promise<Asset> {
   });
   return parseResponse<Asset>(response);
 }
+
+export const WS_URL = API_URL.replace(/^http/, "ws") + "/ws";
