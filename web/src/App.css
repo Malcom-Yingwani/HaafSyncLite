@@ -1,0 +1,92 @@
+.app {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+
+.error {
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.empty {
+  color: #6b7280;
+}
+
+.asset-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.asset {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #fff;
+  border-radius: 8px;
+  border-left: 6px solid #9ca3af;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.asset-ok {
+  border-left-color: #16a34a;
+}
+
+.asset-warning {
+  border-left-color: #d97706;
+}
+
+.asset-fault {
+  border-left-color: #dc2626;
+}
+
+.asset-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.asset-location,
+.asset-note,
+.asset-version {
+  font-size: 0.85rem;
+  color: #6b7280;
+}
+
+.asset-note {
+  font-style: italic;
+}
+
+.asset-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+.badge-ok {
+  background: #16a34a;
+}
+
+.badge-warning {
+  background: #d97706;
+}
+
+.badge-fault {
+  background: #dc2626;
+}
