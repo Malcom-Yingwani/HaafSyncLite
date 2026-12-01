@@ -1,5 +1,3 @@
-import { Wifi, WifiOff } from "lucide-react";
-
 interface Props {
   connected: boolean;
 }
