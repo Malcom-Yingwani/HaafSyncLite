@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .database import init_db
+from .realtime import ws_router
 from .routes import router
 from .seed import seed_if_empty
 
@@ -33,6 +34,7 @@ app.add_middleware(
 )
 
 app.include_router(router)
+app.include_router(ws_router)
 
 
 @app.get("/health")

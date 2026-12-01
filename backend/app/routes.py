@@ -7,12 +7,13 @@ The sync rules live in crud.py.
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
 from . import crud
 from .database import get_db
-from .models import Asset, AssetCreate, AssetUpdate
+from .models import Asset, AssetCreate, AssetEvent, AssetUpdate
+from .realtime import manager
 
 router = APIRouter()
 
@@ -52,16 +53,27 @@ def get_asset(asset_id: UUID, db=Depends(get_db)) -> Asset:
 
 
 @router.post("/assets", status_code=201)
-def create_asset(data: AssetCreate, db=Depends(get_db)) -> Asset:
+def create_asset(
+    data: AssetCreate,
+    background_tasks: BackgroundTasks,
+    db=Depends(get_db),
+) -> Asset:
+
     asset = crud.create_asset(db, data)
-    # TODO: broadcast "created"
+    background_tasks.add_task(
+        manager.broadcast, AssetEvent(type="created", asset=asset)
+    )
     return asset
 
 
 @router.patch("/assets/{asset_id}", response_model=Asset, responses=ERROR_RESPONSES)
 def update_asset(
-    asset_id: UUID, data: AssetUpdate, db=Depends(get_db)
+    asset_id: UUID,
+    data: AssetUpdate,
+    background_tasks: BackgroundTasks,
+    db=Depends(get_db),
 ) -> Asset | JSONResponse:
+
     try:
         asset = crud.update_asset(db, asset_id, data)
     except crud.AssetNotFound:
@@ -71,13 +83,15 @@ def update_asset(
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error))
 
-    # TODO: broadcast "updated"
+    background_tasks.add_task(
+        manager.broadcast, AssetEvent(type="updated", asset=asset)
+    )
     return asset
 
 
 @router.delete("/assets/{asset_id}", response_model=Asset, responses=ERROR_RESPONSES)
 def delete_asset(
-    asset_id: UUID, version: int, db=Depends(get_db)
+    asset_id: UUID, version: int, background_tasks: BackgroundTasks, db=Depends(get_db)
 ) -> Asset | JSONResponse:
     try:
         asset = crud.delete_asset(db, asset_id, version)
@@ -86,5 +100,7 @@ def delete_asset(
     except crud.VersionConflict as conflict:
         return conflict_response(conflict)
 
-    # TODO: broadcast "deleted"
+    background_tasks.add_task(
+        manager.broadcast, AssetEvent(type="deleted", asset=asset)
+    )
     return asset
