@@ -8,10 +8,18 @@ const _grey = Color(0xFF6B7280);
 /// One row in the list: a colour stripe, the name, location, note, status
 /// and version number.
 class AssetCard extends StatelessWidget {
-  const AssetCard({super.key, required this.asset, required this.onTap});
+  const AssetCard({
+    super.key,
+    required this.asset,
+    required this.onTap,
+    this.pending = false,
+  });
 
   final Asset asset;
   final VoidCallback onTap;
+
+  /// True while a change to this asset waits in the offline queue.
+  final bool pending;
 
   @override
   Widget build(BuildContext context) {
@@ -47,9 +55,17 @@ class AssetCard extends StatelessWidget {
                           StatusPill(status: asset.status),
                           const SizedBox(width: 8),
                           // The version number, e.g. "v3"
+                          // A change still waiting to be sent shows "Queued"
                           Text(
-                            'v${asset.version}',
-                            style: const TextStyle(fontSize: 13, color: _grey),
+                            pending ? 'Queued' : 'v${asset.version}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: pending
+                                  ? const Color(0xFFD97706)
+                                  : _grey,
+                              fontWeight:
+                                  pending ? FontWeight.w600 : FontWeight.normal,
+                            ),
                           ),
                         ],
                       ),

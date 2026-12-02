@@ -4,6 +4,7 @@ import '../asset_service.dart';
 import '../widgets/asset_card.dart';
 import '../widgets/asset_form_sheet.dart';
 import '../widgets/connection_badge.dart';
+import '../messages.dart';
 import '../widgets/notice_box.dart';
 import '../widgets/status_counter.dart';
 
@@ -44,6 +45,27 @@ class AssetListScreen extends StatelessWidget {
                     onClose: service.clearError,
                   ),
                 ),
+              // Result of sending the offline queue
+              if (service.notice != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  child: NoticeBox(
+                    kind: service.noticeIsProblem
+                        ? NoticeKind.conflict
+                        : NoticeKind.success,
+                    text: service.notice!,
+                    onClose: service.clearNotice,
+                  ),
+                ),
+              // Changes made offline that have not been sent yet
+              if (service.pendingCount > 0)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  child: NoticeBox(
+                    kind: NoticeKind.info,
+                    text: pendingMessage(service.pendingCount),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.all(12),
                 child: StatusCounter(assets: assets),
@@ -68,6 +90,7 @@ class AssetListScreen extends StatelessWidget {
                             final asset = assets[index];
                             return AssetCard(
                               asset: asset,
+                              pending: service.isPending(asset.id),
                               onTap: () => showAssetSheet(
                                 context,
                                 service,

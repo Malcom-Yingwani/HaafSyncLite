@@ -183,6 +183,10 @@ class _AssetFormSheetState extends State<AssetFormSheet> {
     if (!mounted) return;
 
     switch (result) {
+      case ActionResult.queued:
+        _closing = true;
+        navigator.pop();
+        showNoticeSnackBar(messenger, NoticeKind.info, queuedMessage);
       case ActionResult.ok:
         _closing = true;
         navigator.pop();
@@ -259,6 +263,10 @@ class _AssetFormSheetState extends State<AssetFormSheet> {
     if (!mounted) return;
 
     switch (result) {
+      case ActionResult.queued:
+        _closing = true;
+        navigator.pop();
+        showNoticeSnackBar(messenger, NoticeKind.info, queuedMessage);
       case ActionResult.ok:
         _closing = true;
         navigator.pop();
