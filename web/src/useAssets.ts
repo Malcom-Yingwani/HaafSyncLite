@@ -16,6 +16,14 @@ import type { Asset, AssetEvent } from "./types";
 /** How long the "could not load" message stays on screen. */
 export const ERROR_MS = 5000;
 
+/**
+ * Reconnecting: wait this long after a drop before trying again, and give up
+ * on an attempt that takes longer than the timeout. Together they keep the
+ * time to come back after the server returns at about 2 seconds at most.
+ */
+const RETRY_MS = 500;
+const CONNECT_TIMEOUT_MS = 1500;
+
 /** What happened when we tried to save a change. */
 export type ActionResult = "ok" | "conflict" | "gone" | "error";
 
@@ -47,6 +55,7 @@ export function useAssets() {
   useEffect(() => {
     let socket: WebSocket | null = null;
     let retryTimer: number | undefined;
+    let connectTimer: number | undefined;
     let errorTimer: number | undefined;
     let closedByUs = false;
 
@@ -54,7 +63,14 @@ export function useAssets() {
       const ws = new WebSocket(WS_URL);
       socket = ws; // kept in the outer variable so the cleanup can close it
 
+      // An attempt that hangs is cancelled, so the next one starts quickly
+      window.clearTimeout(connectTimer);
+      connectTimer = window.setTimeout(() => {
+        if (ws.readyState === WebSocket.CONNECTING) ws.close();
+      }, CONNECT_TIMEOUT_MS);
+
       ws.onopen = () => {
+        window.clearTimeout(connectTimer);
         setConnected(true);
         setError(null);
 
@@ -79,9 +95,10 @@ export function useAssets() {
       };
 
       ws.onclose = () => {
+        window.clearTimeout(connectTimer);
         setConnected(false);
         if (!closedByUs) {
-          retryTimer = window.setTimeout(connect, 2000);
+          retryTimer = window.setTimeout(connect, RETRY_MS);
         }
       };
     }
@@ -92,6 +109,7 @@ export function useAssets() {
     return () => {
       closedByUs = true;
       window.clearTimeout(retryTimer);
+      window.clearTimeout(connectTimer);
       window.clearTimeout(errorTimer);
       socket?.close();
     };
