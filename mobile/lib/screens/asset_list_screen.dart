@@ -77,9 +77,18 @@ class AssetListScreen extends StatelessWidget {
                   child: assets.isEmpty
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
-                          children: const [
-                            SizedBox(height: 120),
-                            Center(child: Text('No assets yet')),
+                          children: [
+                            const SizedBox(height: 120),
+                            // Empty while offline means "not loaded yet"
+                            Center(
+                              child: Text(
+                                service.connected
+                                    ? 'No assets yet'
+                                    : "Can't reach the server. Assets will "
+                                        'appear when the connection returns.',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
                           ],
                         )
                       : ListView.builder(

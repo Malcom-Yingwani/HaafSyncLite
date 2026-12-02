@@ -50,6 +50,8 @@ function AssetRow({ asset, highlight, editing, onEdit, onDelete }: RowProps) {
 
 interface Props {
   assets: Asset[];
+  /** False while the connection to the server is down. */
+  connected: boolean;
   /** Asset id -> version to highlight (see useAssets). */
   highlighted: Record<string, number>;
   /** The id of the asset currently being edited, if any. */
@@ -59,9 +61,23 @@ interface Props {
 }
 
 /** Renders the assets as a list, colour-coded by status. */
-export function AssetList({ assets, highlighted, editingId, onEdit, onDelete }: Props) {
+export function AssetList({
+  assets,
+  connected,
+  highlighted,
+  editingId,
+  onEdit,
+  onDelete,
+}: Props) {
   if (assets.length === 0) {
-    return <p className="empty">No assets yet.</p>;
+    // An empty list while offline means "not loaded", not "no assets"
+    return (
+      <p className="empty">
+        {connected
+          ? "No assets yet."
+          : "Can't reach the server. Assets will appear when the connection returns."}
+      </p>
+    );
   }
 
   return (

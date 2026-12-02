@@ -151,6 +151,7 @@ function App() {
 
       <AssetList
         assets={assets}
+        connected={connected}
         highlighted={highlighted}
         editingId={editingAsset?.id ?? null}
         onEdit={startEditing}

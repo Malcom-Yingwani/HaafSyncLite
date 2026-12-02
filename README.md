@@ -213,7 +213,7 @@ Start the backend and web with Docker, and the mobile app on an emulator.
 4. **No duplicate on echo.** Add an asset on mobile. It appears once on both clients.
 5. **Conflict.** Open the same asset on both clients. Save on web, then save on mobile. Mobile shows the conflict message and the latest values; saving again works.
 6. **Deleted while editing.** Open an asset on mobile, delete it on web. Mobile closes the sheet and says it was deleted.
-7. **Backend down.** Stop the backend (`docker compose stop backend`). Both clients show Offline. Start it again. Both return to Live in about 2 seconds.
+7. **Backend down.** Stop the backend (`docker compose stop backend`). Both clients show Offline and keep the assets they already loaded. Start it again (`docker compose start backend`). Both return to Live in about 2 seconds.
 8. **Database reset while offline.** Stop the backend, run `docker compose down -v`, start it again. No duplicate or old rows remain on either client.
 9. **Offline queue.** With the backend stopped, edit, add and delete on mobile. Rows show "Queued". Start the backend. The changes sync and a green message appears; web shows them.
 10. **Offline conflict.** Edit an asset on mobile while offline, change the same asset on web, then reconnect. Mobile shows an amber message and keeps the web value.
