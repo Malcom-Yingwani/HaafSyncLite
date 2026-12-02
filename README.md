@@ -4,11 +4,11 @@ A small asset-status app that stays in sync across three technologies. A technic
 
 Built for the Handhaaf technical code challenge.
 
-| Part | Stack | Folder |
-| --- | --- | --- |
+| Part    | Stack                                                       | Folder                |
+| ------- | ----------------------------------------------------------- | --------------------- |
 | Backend | Python 3.12, FastAPI, SQLite (`sqlite3`), WebSocket, pytest | [`backend/`](backend) |
-| Web | Vite, React, TypeScript | [`web/`](web) |
-| Mobile | Flutter (Dart), Android emulator or device | [`mobile/`](mobile) |
+| Web     | Vite, React, TypeScript                                     | [`web/`](web)         |
+| Mobile  | Flutter (Dart), Android emulator or device                  | [`mobile/`](mobile)   |
 
 ## Features
 
@@ -32,10 +32,10 @@ You need Docker for the backend and web, and Flutter for the mobile app.
 docker compose up --build
 ```
 
-| Service | Address |
-| --- | --- |
-| Web dashboard | http://localhost:8080 |
-| Backend API | http://localhost:8000 |
+| Service            | Address                    |
+| ------------------ | -------------------------- |
+| Web dashboard      | http://localhost:8080      |
+| Backend API        | http://localhost:8000      |
 | API docs (Swagger) | http://localhost:8000/docs |
 
 The five sample assets are created on first start. The database lives in a Docker volume, so data survives restarts. To start again from the sample data:
@@ -105,14 +105,14 @@ The clients are checked by hand. See [Manual test scenarios](#manual-test-scenar
 
 ## API
 
-| Method | Path | Purpose | Success | Errors |
-| --- | --- | --- | --- | --- |
-| `GET` | `/assets` | List all assets | `200` | |
-| `GET` | `/assets/{id}` | One asset | `200` | `404` |
-| `POST` | `/assets` | Create | `201` | `422` |
-| `PATCH` | `/assets/{id}` | Partial update, guarded by `version` | `200` | `404`, `409`, `422` |
-| `DELETE` | `/assets/{id}?version=N` | Delete, guarded by `version` | `200` | `404`, `409` |
-| `WS` | `/ws` | Server pushes events | | |
+| Method   | Path                     | Purpose                              | Success | Errors              |
+| -------- | ------------------------ | ------------------------------------ | ------- | ------------------- |
+| `GET`    | `/assets`                | List all assets                      | `200`   |                     |
+| `GET`    | `/assets/{id}`           | One asset                            | `200`   | `404`               |
+| `POST`   | `/assets`                | Create                               | `201`   | `422`               |
+| `PATCH`  | `/assets/{id}`           | Partial update, guarded by `version` | `200`   | `404`, `409`, `422` |
+| `DELETE` | `/assets/{id}?version=N` | Delete, guarded by `version`         | `200`   | `404`, `409`        |
+| `WS`     | `/ws`                    | Server pushes events                 |         |                     |
 
 **Asset**
 
@@ -138,7 +138,13 @@ The clients are checked by hand. See [Manual test scenarios](#manual-test-scenar
 **Conflict response (`409`).** The body is the current record, so the client can show it and let the user retry:
 
 ```json
-{ "id": "...", "name": "CNC Lathe 4", "status": "WARNING", "version": 4, "updated_by": "mobile-8842" }
+{
+  "id": "...",
+  "name": "CNC Lathe 4",
+  "status": "WARNING",
+  "version": 4,
+  "updated_by": "mobile-8842"
+}
 ```
 
 **WebSocket events.** After every successful write the server sends this to all connected clients:
@@ -157,7 +163,7 @@ The clients are checked by hand. See [Manual test scenarios](#manual-test-scenar
 ```
 
 1. **Version numbers.** Every asset has a `version` that the server raises by one on each write.
-2. **Clients send the version they last saw.** A form remembers the version it was *opened* with and sends that on save.
+2. **Clients send the version they last saw.** A form remembers the version it was _opened_ with and sends that on save.
 3. **Stale writes are refused.** The server runs one atomic statement, `UPDATE ... WHERE id = ? AND version = ?`. If no row changed, it checks whether the asset exists: missing means `404`, present means `409` with the current record.
 4. **After a `409`** the client shows the latest values and a message. The next save uses the latest version, so the user decides.
 5. **Push.** After each write the server broadcasts the full updated asset to every WebSocket client.
@@ -235,7 +241,3 @@ HaafSyncLite/
 ├── docker-compose.yml  backend (8000) + web (8080)
 └── README.md
 ```
-
-## Notes on AI use
-
-AI tools were used while building this project. Every part was reviewed and tested, and the design decisions above are the ones I can explain and defend.
