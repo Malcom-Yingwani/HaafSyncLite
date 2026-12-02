@@ -12,12 +12,12 @@ import type { ActionResult } from "./useAssets";
 import "./App.css";
 
 interface Notice {
-  kind: "conflict" | "error" | "info";
+  kind: "conflict" | "error" | "info" | "success";
   text: string;
 }
 
 /** How long each kind of message stays on screen. */
-const NOTICE_MS = { error: ERROR_MS, info: ERROR_MS, conflict: 8000 };
+const NOTICE_MS = { error: ERROR_MS, info: ERROR_MS, success: 4000, conflict: 8000 };
 
 function App() {
   const { assets, connected, error, clearError, highlighted, addAsset, editAsset, removeAssetById } =
@@ -27,6 +27,12 @@ function App() {
   // Keeps the "latest on the server" box in the pop-up after a conflict,
   // even once the message itself has faded away
   const [showLatest, setShowLatest] = useState(false);
+  // The version the pop-up was opened with. A save sends this one, so a change
+  // made by someone else while the pop-up is open is caught as a conflict.
+  // After a conflict it becomes null, meaning "use the latest version".
+  const [baseVersion, setBaseVersion] = useState<number | null>(null);
+  // Whether the "Add asset" form is expanded
+  const [addOpen, setAddOpen] = useState(false);
 
   // Messages disappear by themselves. A new message restarts the timer.
   useEffect(() => {
@@ -47,9 +53,9 @@ function App() {
     setNotice({ kind: "info", text: "The asset you were editing was deleted by someone else." });
   }
 
-  function showResult(result: ActionResult) {
+  function showResult(result: ActionResult, successText?: string) {
     if (result === "ok") {
-      setNotice(null);
+      setNotice(successText ? { kind: "success", text: successText } : null);
     } else if (result === "conflict") {
       setNotice({
         kind: "conflict",
@@ -64,7 +70,8 @@ function App() {
 
   async function handleAdd(values: NewAsset): Promise<ActionResult> {
     const result = await addAsset(values);
-    showResult(result);
+    showResult(result, "Asset added.");
+    if (result === "ok") setAddOpen(false); // tuck the form away again
     return result;
   }
 
@@ -72,23 +79,31 @@ function App() {
     if (!editingAsset) return "gone";
 
     const nothingChanged = Object.keys(changes).length === 0;
-    const result = nothingChanged ? "ok" : await editAsset(editingAsset, changes);
+    const result = nothingChanged
+      ? "ok"
+      : await editAsset(
+          { ...editingAsset, version: baseVersion ?? editingAsset.version },
+          changes,
+        );
 
-    showResult(result);
+    showResult(result, nothingChanged ? undefined : "Changes saved.");
     setShowLatest(result === "conflict");
+    // The next save, after the user has seen the latest values, uses the latest version
+    if (result === "conflict") setBaseVersion(null);
     if (result === "ok" || result === "gone") setEditingId(null); // closes the pop-up
     return result;
   }
 
   async function handleDelete(asset: Asset) {
     if (!window.confirm(`Delete "${asset.name}"?`)) return;
-    showResult(await removeAssetById(asset));
+    showResult(await removeAssetById(asset), "Asset deleted.");
     if (editingId === asset.id) setEditingId(null);
   }
 
   function startEditing(asset: Asset) {
     setNotice(null);
     setShowLatest(false);
+    setBaseVersion(asset.version);
     setEditingId(asset.id);
   }
 
@@ -119,7 +134,20 @@ function App() {
 
       <StatusCounter assets={assets} />
 
-      <AssetForm onSubmit={handleAdd} />
+      <section className="add-panel">
+        <button
+          type="button"
+          className="add-toggle"
+          aria-expanded={addOpen}
+          onClick={() => setAddOpen(!addOpen)}
+        >
+          <span className="add-toggle-chevron" aria-hidden="true">
+            ▸
+          </span>
+          Add asset
+        </button>
+        {addOpen && <AssetForm onSubmit={handleAdd} />}
+      </section>
 
       <AssetList
         assets={assets}
