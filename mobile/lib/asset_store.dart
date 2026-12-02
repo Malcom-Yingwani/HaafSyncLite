@@ -20,6 +20,34 @@ List<Asset> upsertAsset(List<Asset> assets, Asset incoming) {
 List<Asset> removeAsset(List<Asset> assets, String id) =>
     assets.where((a) => a.id != id).toList();
 
+/// Build the list after a full reload from the server.
+///
+/// The server's list is the truth, so any asset missing from it is dropped:
+/// it was deleted, or the database was reset, while we were offline. Without
+/// this, a reload would only add and update, and old rows would stay behind
+/// next to the new ones.
+///
+/// Events that arrived while the reload was in flight are newer than the
+/// server's snapshot: [changedDuringLoad] assets are kept when they are newer
+/// (the version rule decides), and [deletedDuringLoad] assets stay deleted.
+List<Asset> replaceWithFetched(
+  List<Asset> current,
+  List<Asset> fetched, {
+  Set<String> changedDuringLoad = const {},
+  Set<String> deletedDuringLoad = const {},
+}) {
+  var next = <Asset>[];
+  for (final asset in fetched) {
+    next = upsertAsset(next, asset);
+  }
+  for (final asset in current) {
+    if (changedDuringLoad.contains(asset.id)) {
+      next = upsertAsset(next, asset);
+    }
+  }
+  return next.where((a) => !deletedDuringLoad.contains(a.id)).toList();
+}
+
 /// Apply one WebSocket event to the list.
 List<Asset> applyEvent(List<Asset> assets, AssetEvent event) {
   if (event.type == 'deleted') {
