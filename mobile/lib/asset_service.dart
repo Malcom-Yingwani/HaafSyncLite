@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' show ClientException;
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -9,10 +11,13 @@ import 'api.dart';
 import 'asset_store.dart';
 import 'messages.dart';
 import 'models/asset.dart';
+import 'offline_queue.dart';
 
 /// What happened when the user tried an action, so the screen can show the
 /// right message.
-enum ActionResult { ok, conflict, gone, error }
+/// [queued] means the server could not be reached, so the change was saved
+/// in the offline queue and will be sent later.
+enum ActionResult { ok, conflict, gone, error, queued }
 
 /// How long the "could not load" message stays on screen.
 const _errorDuration = Duration(seconds: 5);
@@ -27,8 +32,29 @@ const _connectTimeout = Duration(milliseconds: 1500);
 /// This is the Flutter version of useAssets.ts: screens listen to it and
 /// rebuild whenever notifyListeners() is called.
 class AssetService extends ChangeNotifier {
-  /// The current list, sorted by name.
+  /// The list to show, sorted by name: the server's list with any offline
+  /// changes laid on top. Rebuilt in _notify().
   List<Asset> assets = [];
+
+  /// The server's list, exactly as we last heard it. The truth.
+  List<Asset> _server = [];
+
+  /// Changes made while offline, waiting to be sent.
+  List<PendingAction> _queue = [];
+  int _localCount = 0;
+  bool _flushing = false;
+
+  /// A message about the last sync of the queue, and whether it is a problem
+  /// (some changes were dropped). Clears itself after a few seconds.
+  String? notice;
+  bool noticeIsProblem = false;
+  Timer? _noticeTimer;
+
+  /// How many changes are waiting to be sent.
+  int get pendingCount => _queue.length;
+
+  /// True if this asset has a change waiting to be sent.
+  bool isPending(String id) => _queue.any((a) => a.assetId == id);
 
   /// True while the WebSocket is open.
   bool connected = false;
@@ -64,7 +90,9 @@ class AssetService extends ChangeNotifier {
 
   /// Tell the screens something changed, unless we are shutting down.
   void _notify() {
-    if (!_closedByUs) notifyListeners();
+    if (_closedByUs) return;
+    assets = applyQueue(_server, _queue);
+    notifyListeners();
   }
 
   /// Open the WebSocket, then load the list.
@@ -105,6 +133,8 @@ class AssetService extends ChangeNotifier {
         onError: (_) => _handleClosed(channel),
       );
 
+      // Send what was changed offline first, then load the server's list
+      await _flushQueue();
       await _loadAssets();
     } catch (_) {
       _connecting = false;
@@ -123,8 +153,8 @@ class AssetService extends ChangeNotifier {
 
     try {
       final fetched = await listAssets();
-      assets = replaceWithFetched(
-        assets,
+      _server = replaceWithFetched(
+        _server,
         fetched,
         changedDuringLoad: _changedDuringLoad,
         deletedDuringLoad: _deletedDuringLoad,
@@ -172,7 +202,7 @@ class AssetService extends ChangeNotifier {
     }
 
     // Our own echo needs no special code: the version rule ignores it
-    assets = applyEvent(assets, event);
+    _server = applyEvent(_server, event);
     _notify();
   }
 
@@ -209,32 +239,53 @@ class AssetService extends ChangeNotifier {
     _closedByUs = true;
     _retryTimer?.cancel();
     _errorTimer?.cancel();
+    _noticeTimer?.cancel();
     _subscription?.cancel();
     _channel?.sink.close().ignore();
     super.dispose();
   }
 
+  /// True for failures that mean "the server could not be reached", as
+  /// opposed to the server answering with an error.
+  bool _isNetworkError(Object e) =>
+      e is TimeoutException || e is SocketException || e is ClientException;
+
   /// Run an action and turn the possible failures into an [ActionResult].
-  /// [asset] is the asset being changed, or null when adding.
+  /// [asset] is the asset being changed, or null when adding. [enqueue] saves
+  /// the change in the offline queue; it runs when we are offline, when the
+  /// request cannot reach the server, or when the asset only exists locally.
   Future<ActionResult> _perform(
     Asset? asset,
     Future<void> Function() action,
+    void Function() enqueue,
   ) async {
+    final localOnly = asset != null && isLocalId(asset.id);
+    if (!connected || localOnly) {
+      enqueue();
+      _notify();
+      return ActionResult.queued;
+    }
+
     try {
       await action();
       _notify();
       return ActionResult.ok;
     } on ConflictException catch (conflict) {
       // Someone else got there first: show their version instead
-      assets = upsertAsset(assets, conflict.current);
+      _server = upsertAsset(_server, conflict.current);
       _notify();
       return ActionResult.conflict;
     } on NotFoundException {
       // The asset was deleted by someone else
-      if (asset != null) assets = removeAsset(assets, asset.id);
+      if (asset != null) _server = removeAsset(_server, asset.id);
       _notify();
       return ActionResult.gone;
-    } catch (_) {
+    } catch (e) {
+      if (_isNetworkError(e)) {
+        enqueue();
+        _notify();
+        return ActionResult.queued;
+      }
       return ActionResult.error;
     }
   }
@@ -245,16 +296,28 @@ class AssetService extends ChangeNotifier {
     required Status status,
     String? note,
   }) =>
-      _perform(null, () async {
-        final saved = await createAsset(
-          name: name,
-          location: location,
-          status: status,
-          note: note,
-          clientId: clientId,
-        );
-        assets = upsertAsset(assets, saved);
-      });
+      _perform(
+        null,
+        () async {
+          final saved = await createAsset(
+            name: name,
+            location: location,
+            status: status,
+            note: note,
+            clientId: clientId,
+          );
+          _server = upsertAsset(_server, saved);
+        },
+        () {
+          _localCount++;
+          _queue = queueAdd(_queue, '$localIdPrefix$_localCount', {
+            'name': name,
+            'location': location,
+            'status': status.apiValue,
+            'note': note,
+          });
+        },
+      );
 
   /// [changes] comes from getChanges(). [version] is the version the user
   /// last saw. It defaults to the version of [asset] in the list.
@@ -262,20 +325,113 @@ class AssetService extends ChangeNotifier {
     Asset asset,
     Map<String, dynamic> changes, {
     int? version,
-  }) =>
-      _perform(asset, () async {
+  }) {
+    final seen = version ?? asset.version;
+    return _perform(
+      asset,
+      () async {
+        final saved = await updateAsset(asset.id, changes, seen, clientId);
+        _server = upsertAsset(_server, saved);
+      },
+      () => _queue = queueEdit(_queue, asset, changes, seen),
+    );
+  }
+
+  Future<ActionResult> removeAssetById(Asset asset, {int? version}) {
+    final seen = version ?? asset.version;
+    return _perform(
+      asset,
+      () async {
+        await deleteAsset(asset.id, seen);
+        _server = removeAsset(_server, asset.id);
+      },
+      () => _queue = queueDelete(_queue, asset, seen),
+    );
+  }
+
+  /// Send the queued changes to the server, oldest first. Called each time
+  /// the connection comes back. If the server cannot be reached part-way, the
+  /// rest stay queued for the next time.
+  Future<void> _flushQueue() async {
+    if (_flushing || _queue.isEmpty) return;
+    _flushing = true;
+
+    var synced = 0;
+    var dropped = 0;
+
+    try {
+      for (final action in List.of(_queue)) {
+        try {
+          await _send(action);
+          synced++;
+        } on ConflictException catch (conflict) {
+          // Someone changed it while we were offline: their version wins
+          _server = upsertAsset(_server, conflict.current);
+          dropped++;
+        } on NotFoundException {
+          dropped++;
+        } catch (e) {
+          if (_isNetworkError(e)) break; // try the rest next time
+          dropped++;
+        }
+        // Sent, or refused for good: either way it leaves the queue
+        _queue = _queue.where((a) => !identical(a, action)).toList();
+      }
+    } finally {
+      _flushing = false;
+    }
+
+    _notify();
+    if (dropped > 0 && synced > 0) {
+      _showNotice(syncedAndDroppedMessage(synced, dropped), problem: true);
+    } else if (dropped > 0) {
+      _showNotice(droppedMessage(dropped), problem: true);
+    } else if (synced > 0) {
+      _showNotice(syncedMessage(synced), problem: false);
+    }
+  }
+
+  /// Send one queued action.
+  Future<void> _send(PendingAction action) async {
+    final f = action.fields;
+    switch (action.type) {
+      case PendingType.add:
+        final saved = await createAsset(
+          name: f['name'] as String,
+          location: f['location'] as String,
+          status: Status.fromApi(f['status'] as String),
+          note: f['note'] as String?,
+          clientId: clientId,
+        );
+        _server = upsertAsset(_server, saved);
+      case PendingType.edit:
         final saved = await updateAsset(
-          asset.id,
-          changes,
-          version ?? asset.version,
+          action.assetId,
+          f,
+          action.baseVersion,
           clientId,
         );
-        assets = upsertAsset(assets, saved);
-      });
+        _server = upsertAsset(_server, saved);
+      case PendingType.delete:
+        await deleteAsset(action.assetId, action.baseVersion);
+        _server = removeAsset(_server, action.assetId);
+    }
+  }
 
-  Future<ActionResult> removeAssetById(Asset asset, {int? version}) =>
-      _perform(asset, () async {
-        await deleteAsset(asset.id, version ?? asset.version);
-        assets = removeAsset(assets, asset.id);
-      });
+  void _showNotice(String text, {required bool problem}) {
+    notice = text;
+    noticeIsProblem = problem;
+    _noticeTimer?.cancel();
+    _noticeTimer = Timer(const Duration(seconds: 5), clearNotice);
+    _notify();
+  }
+
+  /// Hide the sync message.
+  void clearNotice() {
+    _noticeTimer?.cancel();
+    if (notice != null) {
+      notice = null;
+      _notify();
+    }
+  }
 }

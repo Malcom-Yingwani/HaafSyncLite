@@ -25,3 +25,22 @@ const loadFailedMessage = 'Could not load assets.';
 const addedMessage = 'Asset added.';
 const savedMessage = 'Changes saved.';
 const deletedMessage = 'Asset deleted.';
+
+/// Offline queue messages.
+const queuedMessage =
+    'You are offline. Your change is saved here and will sync when the '
+    'connection returns.';
+
+String _changes(int n) => n == 1 ? '1 offline change' : '$n offline changes';
+
+String pendingMessage(int n) => '${_changes(n)} waiting to sync.';
+
+String syncedMessage(int n) => '${_changes(n)} synced.';
+
+String droppedMessage(int n) =>
+    '${_changes(n)} could not be applied because someone else changed or '
+    'deleted the asset.';
+
+String syncedAndDroppedMessage(int synced, int dropped) =>
+    '${_changes(synced)} synced. $dropped could not be applied because '
+    'someone else changed or deleted the asset.';
