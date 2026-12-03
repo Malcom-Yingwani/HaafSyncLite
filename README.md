@@ -24,44 +24,124 @@ Built for the Handhaaf technical code challenge.
 
 ## Quick start
 
-You need Docker for the backend and web, and Flutter for the mobile app.
+This takes about 30 minutes the first time, mostly downloads. The steps use Windows PowerShell; on macOS or Linux the commands are the same.
 
-### 1. Backend and web (Docker)
+### Step 0: Install the tools (once)
 
-```bash
+| Tool | What it is for | Where to get it |
+| --- | --- | --- |
+| Git | Downloads the project | https://git-scm.com/downloads |
+| Docker Desktop | Runs the backend and the website | https://www.docker.com/products/docker-desktop |
+| Flutter | Builds the mobile app | https://docs.flutter.dev/get-started/install |
+| Android Studio | Provides the Android phone emulator | https://developer.android.com/studio |
+
+After installing, **open Docker Desktop and wait until it says it is running.** Then open PowerShell and check everything is installed. Each command should print a version number, not an error:
+
+```powershell
+git --version
+docker --version
+flutter --version
+```
+
+Run `flutter doctor` and follow any red items it reports for Android (it tells you what to install). The Visual Studio warning can be ignored.
+
+### Step 1: Get the project
+
+```powershell
+git clone https://github.com/Malcom-Yingwani/HaafSyncLite.git
+cd HaafSyncLite
+```
+
+### Step 2: Start the backend and the website
+
+In the `HaafSyncLite` folder:
+
+```powershell
 docker compose up --build
 ```
 
-| Service            | Address                    |
-| ------------------ | -------------------------- |
-| Web dashboard      | http://localhost:8080      |
-| Backend API        | http://localhost:8000      |
-| API docs (Swagger) | http://localhost:8000/docs |
+The first run downloads a lot and can take several minutes. It is ready when the log stops scrolling and you can open these in a browser:
 
-The five sample assets are created on first start. The database lives in a Docker volume, so data survives restarts. To start again from the sample data:
+| What | Address |
+| --- | --- |
+| Web dashboard | http://localhost:8080 |
+| Backend API (should show a list of 5 assets) | http://localhost:8000/assets |
+| API documentation | http://localhost:8000/docs |
 
-```bash
-docker compose down -v
+Leave this window open; closing it stops the app. Open a **new** PowerShell window for the next steps.
+
+To stop everything, press `Ctrl+C` in that window. To start again from the five sample assets, run `docker compose down -v` first.
+
+### Step 3: Create and start the phone emulator (once)
+
+The mobile app runs on a virtual Android phone on your computer.
+
+1. Open **Android Studio**. On the welcome screen choose **More Actions** then **Virtual Device Manager** (inside a project: **Tools** then **Device Manager**).
+2. Click **Create Device**, pick a phone such as **Pixel 8**, click **Next**.
+3. Pick a recent **system image** (for example the newest "API" version), click **Download** if it asks, then **Next** and **Finish**.
+4. Click the **play button** next to your new device. A phone window opens. **Wait until you see the phone's home screen** (a minute or two the first time).
+
+Or from PowerShell:
+
+```powershell
+flutter emulators                        # lists emulators and their ids
+flutter emulators --launch <id>          # starts one
 ```
 
-### 2. Mobile (Flutter)
+Check the emulator is ready:
 
-Make sure the backend is running first, then:
+```powershell
+flutter devices
+```
 
-```bash
+You should see a line containing `emulator-5554` (the number may differ). If you only see Windows, Chrome or Edge, the emulator is not running yet. Do not choose those; the app is built for Android.
+
+### Step 4: Run the mobile app
+
+```powershell
 cd mobile
 flutter pub get
-flutter run
+flutter run -d emulator-5554
 ```
 
-- **Android emulator:** works as is. The app reaches your computer at `http://10.0.2.2:8000`.
-- **Real phone:** use your computer's address on the same Wi-Fi network:
-  ```bash
-  flutter run --dart-define=API_URL=http://192.168.1.50:8000
-  ```
-  (Replace the address with your own. The Docker backend already accepts outside connections.)
+Use the exact emulator name from `flutter devices`. The first build takes a few minutes. When it finishes, the app opens on the emulator and shows five assets and a green **Live** badge.
+
+While `flutter run` is active, press `r` for a quick reload, or `q` to quit.
+
+### Step 5: Try it
+
+1. Open http://localhost:8080 in your browser and look at the emulator side by side.
+2. On the phone, tap an asset, change its status and tap **Save changes**. The website updates within about 2 seconds.
+3. On the website, click **Edit** on an asset and change it. The phone updates.
+
+More things to try are in [Manual test scenarios](#manual-test-scenarios).
+
+### Using a real phone instead of the emulator
+
+1. On the phone, turn on **Developer options** and **USB debugging**, then connect it with a USB cable and accept the prompt on the phone.
+2. Connect the phone and the computer to the **same Wi-Fi network**.
+3. Find the computer's address: run `ipconfig` and note the **IPv4 Address** (for example `192.168.1.50`).
+4. Run:
+   ```powershell
+   cd mobile
+   flutter run --dart-define=API_URL=http://192.168.1.50:8000
+   ```
+   (use your own address). If it cannot connect, allow Docker through the Windows firewall for private networks.
 
 Tested on the Android emulator. iOS was not tried.
+
+### If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| `docker: command not found`, or "cannot connect to the Docker daemon" | Open Docker Desktop and wait until it is running, then try again |
+| `docker compose up` fails with "no such host" or a pull error | A network or DNS problem. Try another network, turn off any VPN, then retry |
+| Port 8000 or 8080 "already in use" | Another program is using it. Close it, or run `docker compose down` and retry |
+| `flutter devices` shows no emulator | Start the emulator (Step 3) and wait for the home screen |
+| The emulator closes by itself or is very slow | Close it, restart it from Device Manager with **Cold Boot Now**, and close other heavy programs |
+| App shows **Offline** or "Can't reach the server" | Check that Step 2 is still running and http://localhost:8000/assets works in your browser |
+| Build fails with Android SDK or licence errors | Run `flutter doctor --android-licenses` and accept everything, then `flutter doctor` |
+| Website is empty after reloading while the backend is stopped | Expected: it loads assets once it can connect. Start the backend and it fills in |
 
 ## Running without Docker
 
@@ -157,10 +237,50 @@ The clients are checked by hand. See [Manual test scenarios](#manual-test-scenar
 
 ## How sync works
 
+**The big picture.** Clients write through REST. The backend checks the version, saves, and pushes the result to every client over a WebSocket.
+
+```mermaid
+flowchart LR
+    Web["Web client<br/>React"]
+    Mobile["Mobile app<br/>Flutter"]
+    API["Backend<br/>FastAPI"]
+    DB[("SQLite<br/>source of truth")]
+
+    Web -- "REST: add, edit, delete" --> API
+    Mobile -- "REST: add, edit, delete" --> API
+    API -- "read and write,<br/>version check" --> DB
+    API -. "WebSocket push<br/>after every change" .-> Web
+    API -. "WebSocket push<br/>after every change" .-> Mobile
 ```
- Web (React)  ──REST writes──►  FastAPI  ──►  SQLite
- Mobile (Flutter) ◄──── WebSocket push (every change) ────┘
+
+Solid arrows are requests from a client. Dotted arrows are pushes from the server.
+
+**One edit, then a conflict.** Both clients start with asset X at version 3. The mobile app saves first, so the web client's later save is stale.
+
+```mermaid
+sequenceDiagram
+    participant M as Mobile
+    participant S as Backend
+    participant W as Web
+
+    Note over M,W: Both show asset X at version 3
+
+    M->>S: PATCH X (status OK, version 3)
+    Note over S: Version 3 matches. Save. Version becomes 4
+    S-->>M: 200, X at version 4
+    S-->>M: push, X at version 4 (ignored, already held)
+    S-->>W: push, X at version 4 (applied, row highlights)
+
+    Note over W: Web form was opened at version 3
+    W->>S: PATCH X (note changed, version 3)
+    Note over S: Version 3 is stale
+    S-->>W: 409, current record X at version 4
+    Note over W: Shows the latest values and a message
+    W->>S: PATCH X (note changed, version 4)
+    S-->>W: 200, X at version 5
 ```
+
+The rules behind this are explained step by step below.
 
 1. **Version numbers.** Every asset has a `version` that the server raises by one on each write.
 2. **Clients send the version they last saw.** A form remembers the version it was _opened_ with and sends that on save.
